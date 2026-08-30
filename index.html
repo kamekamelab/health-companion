@@ -21,6 +21,14 @@
 <div class="card full"><h3>今日の記録</h3><div class="quick">
 <button data-type="weight">⚖️ 体重</button><button data-type="bp">🫀 血圧</button><button data-type="sleep">🌙 睡眠</button><button data-type="steps">🚶 歩数</button><button data-type="meal">🍽️ 食事</button><button data-type="note">📝 体調メモ</button>
 </div></div>
+<div class="card full"><h3>Appleヘルスケアを読み込む</h3>
+<p class="small">iPhoneの「ヘルスケア」から書き出したデータの <b>export.xml</b> を選ぶと、体重・歩数・睡眠・血圧をHealth Companionへ取り込みます。データはこの端末内で処理し、外部へ送信しません。</p>
+<div class="row">
+<label class="btn secondary" style="cursor:pointer">export.xmlを選ぶ<input id="healthImport" type="file" accept=".xml,text/xml,application/xml" hidden></label>
+<span id="healthImportMsg" class="small"></span>
+</div>
+<p class="small">※「すべてのヘルスケアデータを書き出す」で作られるZIPは、先に展開して中の <b>export.xml</b> を選んでください。</p>
+</div>
 <div class="card full"><h3>今月の記録状況</h3><div id="counts" class="kpi"></div></div>
 </div>
 </section>
@@ -39,7 +47,7 @@
 <section id="history" class="tab"><h2 class="section-title">履歴</h2><div class="card"><div id="historyList" class="records"></div></div></section>
 
 <section id="report" class="tab">
-<div class="row no-print" style="justify-content:space-between"><h2 class="section-title">通院レポート</h2><button class="btn" onclick="window.print()">印刷 / PDF</button></div>
+<div class="row no-print" style="justify-content:space-between"><h2 class="section-title">通院レポート</h2><div class="row"><button class="btn secondary" onclick="show('report')">印刷プレビュー</button><button class="btn" onclick="window.print()">印刷 / PDF保存</button></div></div>
 <div class="card"><h2>今月の健康レポート</h2><p id="period" class="small"></p><h3>サマリー</h3><div id="summary" class="kpi"></div><h3>主な変化・メモ</h3><div id="notes"></div><h3>記録一覧</h3><div id="reportList"></div><p class="small">※自己記録の整理を目的としたもので、診断・治療判断を行うものではありません。</p></div>
 </section>
 </div>
@@ -70,11 +78,63 @@ q("#type").onchange=renderFields;renderFields();
 
 function text(r){var v=r.vals;if(r.type==="weight")return v[0]+" kg"+(v[1]?" / 体脂肪 "+v[1]+"%":"");if(r.type==="bp")return v[0]+"/"+v[1]+" mmHg"+(v[2]?" / 脈拍 "+v[2]:"");if(r.type==="sleep")return v[0]+"時間 / "+v[1];if(r.type==="steps")return Number(v[0]||0).toLocaleString()+"歩";if(r.type==="meal")return v[0]+"："+v[1]+(v[2]?"（"+v[2]+"）":"");if(r.type==="lab")return v[0];if(r.type==="med")return v[0]+"："+v[1]+(v[2]?"（"+v[2]+"）":"");return v[1]+"："+v[0]}
 function esc(s){return String(s||"").replace(/[&<>"']/g,function(c){return {"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]})}
-function rec(r){return '<div class="record"><div><b>'+names[r.type]+'</b><div>'+esc(text(r))+'</div><div class="small">'+r.date+'</div></div><button class="btn secondary" onclick="delRec(\''+r.id+'\')">削除</button></div>'}
+function rec(r){return '<div class="record"><div><b>'+names[r.type]+'</b>'+(r.source?'<span class="small"> ・ '+esc(r.source)+'</span>':'')+'<div>'+esc(text(r))+'</div><div class="small">'+r.date+'</div></div><button class="btn secondary" onclick="delRec(\''+r.id+'\')">削除</button></div>'}
 window.delRec=function(id){data=data.filter(function(r){return String(r.id)!==String(id)});store();render()}
 
 q("#save").onclick=function(){var vals=[1,2,3].map(function(i){var e=q("#v"+i);return e?e.value:""});if(!vals.some(Boolean)){q("#msg").textContent="内容を入力してください";return}data.unshift({id:Date.now()+""+Math.random(),type:q("#type").value,date:q("#date").value||today(),vals:vals});store();q("#msg").textContent="保存しました ✓";setTimeout(function(){q("#msg").textContent=""},1500);render();renderFields()};
 function store(){localStorage.setItem(KEY,JSON.stringify(data))}
+function dateOnly(s){return String(s||"").slice(0,10)}
+function durationHours(start,end){var a=new Date(start),b=new Date(end);return isNaN(a)||isNaN(b)?0:(b-a)/3600000}
+function importKey(type,date,vals){return ["apple",type,date].concat(vals).join("|")}
+function addImported(type,date,vals,key){
+ if(!date||!vals||!vals.some(Boolean))return false;
+ if(data.some(function(r){return r.importKey===key}))return false;
+ data.push({id:"apple-"+Date.now()+"-"+Math.random(),type:type,date:date,vals:vals,source:"Appleヘルスケア",importKey:key});
+ return true;
+}
+async function importAppleHealth(file){
+ var msg=q("#healthImportMsg");msg.textContent="読み込み中…";
+ try{
+  var xmlText=await file.text();
+  var doc=new DOMParser().parseFromString(xmlText,"application/xml");
+  if(doc.querySelector("parsererror"))throw new Error("XML解析エラー");
+  var records=Array.from(doc.getElementsByTagName("Record"));
+  var added=0,stepsByDay={},sleepByDay={},sysByTime={},diaByTime={};
+  records.forEach(function(el){
+   var type=el.getAttribute("type")||"",value=el.getAttribute("value")||"",start=el.getAttribute("startDate")||"",end=el.getAttribute("endDate")||"",day=dateOnly(start);
+   if(!day)return;
+   if(type.indexOf("HKQuantityTypeIdentifierBodyMass")>=0){
+    var unit=el.getAttribute("unit")||"kg",n=parseFloat(value);if(!isFinite(n))return;
+    if(unit==="lb")n=n*0.45359237;
+    var v=n.toFixed(1);added+=addImported("weight",day,[v,""],importKey("weight",day,[start,v]))?1:0;
+   }else if(type.indexOf("HKQuantityTypeIdentifierStepCount")>=0){
+    var sv=parseFloat(value)||0;stepsByDay[day]=(stepsByDay[day]||0)+sv;
+   }else if(type.indexOf("HKCategoryTypeIdentifierSleepAnalysis")>=0){
+    var hrs=durationHours(start,end);if(hrs>0&&hrs<24)sleepByDay[day]=(sleepByDay[day]||0)+hrs;
+   }else if(type.indexOf("HKQuantityTypeIdentifierBloodPressureSystolic")>=0){
+    sysByTime[start]=value;
+   }else if(type.indexOf("HKQuantityTypeIdentifierBloodPressureDiastolic")>=0){
+    diaByTime[start]=value;
+   }
+  });
+  Object.keys(stepsByDay).forEach(function(day){
+   var v=String(Math.round(stepsByDay[day]));added+=addImported("steps",day,[v,"",""],importKey("steps",day,[v]))?1:0;
+  });
+  Object.keys(sleepByDay).forEach(function(day){
+   var v=(Math.round(sleepByDay[day]*10)/10).toFixed(1);added+=addImported("sleep",day,[v,"Appleヘルスケアから読込",""],importKey("sleep",day,[v]))?1:0;
+  });
+  Object.keys(sysByTime).forEach(function(start){
+   if(diaByTime[start]){
+    var day=dateOnly(start),s=sysByTime[start],d=diaByTime[start];
+    added+=addImported("bp",day,[s,d,""],importKey("bp",day,[start,s,d]))?1:0;
+   }
+  });
+  data.sort(function(a,b){return String(b.date).localeCompare(String(a.date))});
+  store();render();
+  msg.textContent=added+"件を取り込みました ✓";
+ }catch(e){msg.textContent="読み込めませんでした。export.xmlを選んでください。"}
+}
+
 function avg(a){return a.length?(a.reduce(function(s,x){return s+x},0)/a.length).toFixed(1):"—"}
 
 function render(){
@@ -92,6 +152,7 @@ function render(){
  q("#notes").innerHTML=special.length?special.map(function(r){return "<p><b>"+r.date+" "+names[r.type]+"</b> "+esc(text(r))+"</p>"}).join(""):'<p class="small">特記した記録はありません。</p>';
  q("#reportList").innerHTML=arr.length?"<table style='width:100%;border-collapse:collapse'>"+arr.map(function(r){return "<tr><td style='padding:6px;border-bottom:1px solid #eee'>"+r.date+"</td><td style='padding:6px;border-bottom:1px solid #eee'>"+names[r.type]+"</td><td style='padding:6px;border-bottom:1px solid #eee'>"+esc(text(r))+"</td></tr>"}).join("")+"</table>":'<div class="empty">今月の記録がありません。</div>';
 }
+q("#healthImport").onchange=function(e){var f=e.target.files&&e.target.files[0];if(f)importAppleHealth(f);e.target.value=""};
 qa("[data-type]").forEach(function(b){b.onclick=function(){show("record");q("#type").value=b.dataset.type;renderFields()}});
 qa("[data-tab]").forEach(function(b){b.onclick=function(){show(b.dataset.tab)}});
 function show(id){qa(".tab").forEach(function(s){s.classList.toggle("active",s.id===id)});qa(".nav button").forEach(function(b){b.classList.toggle("active",b.dataset.tab===id)});window.scrollTo(0,0)}
