@@ -24,7 +24,7 @@
 <div class="card full"><h3>Appleヘルスケアを読み込む</h3>
 <p class="small">iPhoneの「ヘルスケア」から書き出したデータの <b>export.xml</b> を選ぶと、体重・歩数・睡眠・血圧をHealth Companionへ取り込みます。データはこの端末内で処理し、外部へ送信しません。</p>
 <div class="row">
-<label class="btn secondary" style="cursor:pointer">export.xmlを選ぶ<input id="healthImport" type="file" accept=".xml,text/xml,application/xml" hidden></label>
+<label class="btn secondary" style="cursor:pointer">export.xmlを選ぶ<input id="healthImport" type="file" hidden></label>
 <span id="healthImportMsg" class="small"></span>
 </div>
 <p class="small">※「すべてのヘルスケアデータを書き出す」で作られるZIPは、先に展開して中の <b>export.xml</b> を選んでください。</p>
@@ -92,47 +92,85 @@ function addImported(type,date,vals,key){
  data.push({id:"apple-"+Date.now()+"-"+Math.random(),type:type,date:date,vals:vals,source:"Appleヘルスケア",importKey:key});
  return true;
 }
+function parseAttrs(tag){
+ var out={},re=/([A-Za-z0-9_:-]+)="([^"]*)"/g,m;
+ while((m=re.exec(tag)))out[m[1]]=m[2].replace(/&quot;/g,'"').replace(/&amp;/g,'&').replace(/&lt;/g,'<').replace(/&gt;/g,'>');
+ return out;
+}
+function processHealthRecord(a,state){
+ var type=a.type||"",value=a.value||"",start=a.startDate||"",end=a.endDate||"",day=dateOnly(start);
+ if(!day)return;
+ if(type==="HKQuantityTypeIdentifierBodyMass"){
+  var unit=a.unit||"kg",n=parseFloat(value);if(!isFinite(n))return;
+  if(unit==="lb")n=n*0.45359237;
+  var v=n.toFixed(1);state.added+=addImported("weight",day,[v,""],importKey("weight",day,[start,v]))?1:0;
+ }else if(type==="HKQuantityTypeIdentifierBodyFatPercentage"){
+  var bf=parseFloat(value);if(isFinite(bf)){ if((a.unit||"")==="%"){} else if(bf<=1)bf*=100; state.bodyFat[day]=bf.toFixed(1); }
+ }else if(type==="HKQuantityTypeIdentifierStepCount"){
+  var sv=parseFloat(value)||0;state.steps[day]=(state.steps[day]||0)+sv;
+ }else if(type==="HKCategoryTypeIdentifierSleepAnalysis"){
+  if(value.indexOf("Asleep")>=0){
+   var hrs=durationHours(start,end);if(hrs>0&&hrs<24)state.sleep[day]=(state.sleep[day]||0)+hrs;
+  }
+ }else if(type==="HKQuantityTypeIdentifierBloodPressureSystolic"){
+  state.sys[start]=value;
+ }else if(type==="HKQuantityTypeIdentifierBloodPressureDiastolic"){
+  state.dia[start]=value;
+ }
+}
 async function importAppleHealth(file){
- var msg=q("#healthImportMsg");msg.textContent="読み込み中…";
+ var msg=q("#healthImportMsg");
+ if(!file){return}
+ if(file.name&&file.name.toLowerCase().endsWith(".zip")){
+  msg.textContent="ZIPは直接読めません。ZIPを展開して export.xml を選んでください。";return;
+ }
+ msg.textContent="読み込み準備中…";
  try{
-  var xmlText=await file.text();
-  var doc=new DOMParser().parseFromString(xmlText,"application/xml");
-  if(doc.querySelector("parsererror"))throw new Error("XML解析エラー");
-  var records=Array.from(doc.getElementsByTagName("Record"));
-  var added=0,stepsByDay={},sleepByDay={},sysByTime={},diaByTime={};
-  records.forEach(function(el){
-   var type=el.getAttribute("type")||"",value=el.getAttribute("value")||"",start=el.getAttribute("startDate")||"",end=el.getAttribute("endDate")||"",day=dateOnly(start);
-   if(!day)return;
-   if(type.indexOf("HKQuantityTypeIdentifierBodyMass")>=0){
-    var unit=el.getAttribute("unit")||"kg",n=parseFloat(value);if(!isFinite(n))return;
-    if(unit==="lb")n=n*0.45359237;
-    var v=n.toFixed(1);added+=addImported("weight",day,[v,""],importKey("weight",day,[start,v]))?1:0;
-   }else if(type.indexOf("HKQuantityTypeIdentifierStepCount")>=0){
-    var sv=parseFloat(value)||0;stepsByDay[day]=(stepsByDay[day]||0)+sv;
-   }else if(type.indexOf("HKCategoryTypeIdentifierSleepAnalysis")>=0){
-    var hrs=durationHours(start,end);if(hrs>0&&hrs<24)sleepByDay[day]=(sleepByDay[day]||0)+hrs;
-   }else if(type.indexOf("HKQuantityTypeIdentifierBloodPressureSystolic")>=0){
-    sysByTime[start]=value;
-   }else if(type.indexOf("HKQuantityTypeIdentifierBloodPressureDiastolic")>=0){
-    diaByTime[start]=value;
+  var state={added:0,steps:{},sleep:{},sys:{},dia:{},bodyFat:{}};
+  var chunkSize=4*1024*1024,offset=0,carry="",decoder=new TextDecoder("utf-8");
+  while(offset<file.size){
+   var blob=file.slice(offset,Math.min(offset+chunkSize,file.size));
+   var buf=await blob.arrayBuffer();
+   var txt=carry+decoder.decode(buf,{stream:offset+chunkSize<file.size});
+   var cut=txt.lastIndexOf("<Record ");
+   if(cut<0){carry=txt.slice(-2048)}
+   else{
+    var complete=txt.slice(0,cut),last=txt.slice(cut);
+    var tags=complete.match(/<Record\s[^>]*\/?\s*>/g)||[];
+    tags.forEach(function(tag){processHealthRecord(parseAttrs(tag),state)});
+    carry=last;
+   }
+   offset+=blob.size;
+   var pct=Math.min(99,Math.round(offset/file.size*100));
+   msg.textContent="読み込み中… "+pct+"%";
+   await new Promise(function(resolve){setTimeout(resolve,0)});
+  }
+  var finalTags=carry.match(/<Record\s[^>]*\/?\s*>/g)||[];
+  finalTags.forEach(function(tag){processHealthRecord(parseAttrs(tag),state)});
+  Object.keys(state.steps).forEach(function(day){
+   var v=String(Math.round(state.steps[day]));state.added+=addImported("steps",day,[v,"",""],importKey("steps",day,[v]))?1:0;
+  });
+  Object.keys(state.sleep).forEach(function(day){
+   var v=(Math.round(state.sleep[day]*10)/10).toFixed(1);state.added+=addImported("sleep",day,[v,"Appleヘルスケアから読込",""],importKey("sleep",day,[v]))?1:0;
+  });
+  Object.keys(state.sys).forEach(function(start){
+   if(state.dia[start]){
+    var day=dateOnly(start),s=state.sys[start],d=state.dia[start];
+    state.added+=addImported("bp",day,[s,d,""],importKey("bp",day,[start,s,d]))?1:0;
    }
   });
-  Object.keys(stepsByDay).forEach(function(day){
-   var v=String(Math.round(stepsByDay[day]));added+=addImported("steps",day,[v,"",""],importKey("steps",day,[v]))?1:0;
-  });
-  Object.keys(sleepByDay).forEach(function(day){
-   var v=(Math.round(sleepByDay[day]*10)/10).toFixed(1);added+=addImported("sleep",day,[v,"Appleヘルスケアから読込",""],importKey("sleep",day,[v]))?1:0;
-  });
-  Object.keys(sysByTime).forEach(function(start){
-   if(diaByTime[start]){
-    var day=dateOnly(start),s=sysByTime[start],d=diaByTime[start];
-    added+=addImported("bp",day,[s,d,""],importKey("bp",day,[start,s,d]))?1:0;
-   }
+  Object.keys(state.bodyFat).forEach(function(day){
+   var latest=data.find(function(r){return r.type==="weight"&&r.date===day&&r.source==="Appleヘルスケア"});
+   if(latest&&!latest.vals[1])latest.vals[1]=state.bodyFat[day];
   });
   data.sort(function(a,b){return String(b.date).localeCompare(String(a.date))});
   store();render();
-  msg.textContent=added+"件を取り込みました ✓";
- }catch(e){msg.textContent="読み込めませんでした。export.xmlを選んでください。"}
+  msg.textContent=state.added+"件を取り込みました ✓";
+  if(state.added===0)msg.textContent="読込は完了しましたが、対応する体重・歩数・睡眠・血圧データが見つかりませんでした。";
+ }catch(e){
+  console.error(e);
+  msg.textContent="読み込みに失敗しました。export.xmlを選び直してください。";
+ }
 }
 
 function avg(a){return a.length?(a.reduce(function(s,x){return s+x},0)/a.length).toFixed(1):"—"}
