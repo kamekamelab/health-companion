@@ -1,0 +1,101 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>Health Companion</title>
+<style>
+:root{font-family:-apple-system,BlinkMacSystemFont,"Hiragino Sans","Yu Gothic",sans-serif;color:#1f2937;background:#f5f7fb}
+*{box-sizing:border-box}body{margin:0}.app{max-width:900px;margin:auto;padding:18px 14px 90px}.top h1{margin:0;font-size:28px}.top p{margin:6px 0 14px;color:#667085}.privacy{background:#eef6ff;border:1px solid #cfe3ff;border-radius:14px;padding:10px 12px;font-size:13px;margin-bottom:14px}.grid{display:grid;grid-template-columns:1fr 1fr;gap:12px}.card{background:#fff;border:1px solid #e5e7eb;border-radius:18px;padding:16px;box-shadow:0 8px 24px rgba(15,23,42,.06)}.full{grid-column:1/-1}.metric{font-size:28px;font-weight:800}.small{font-size:13px;color:#667085}.quick{display:grid;grid-template-columns:repeat(3,1fr);gap:8px}.quick button,.btn{border:0;border-radius:12px;padding:12px;font-weight:700;cursor:pointer}.quick button{background:#f8fafc;border:1px solid #e5e7eb}.btn{background:#2563eb;color:white}.btn.secondary{background:white;color:#1f2937;border:1px solid #d1d5db}.field{display:flex;flex-direction:column;gap:5px;margin:8px 0}.field label{font-size:13px;color:#667085}input,select,textarea{font:inherit;border:1px solid #d1d5db;border-radius:10px;padding:11px;background:white}textarea{min-height:90px}.tab{display:none}.tab.active{display:block}.records{display:grid;gap:8px}.record{display:flex;justify-content:space-between;gap:10px;border:1px solid #e5e7eb;border-radius:12px;padding:10px}.nav{position:fixed;left:0;right:0;bottom:0;background:rgba(255,255,255,.96);border-top:1px solid #e5e7eb;padding:8px}.navin{max-width:900px;margin:auto;display:grid;grid-template-columns:repeat(4,1fr)}.nav button{border:0;background:transparent;padding:9px;border-radius:10px}.nav button.active{background:#eff6ff;color:#2563eb;font-weight:700}.row{display:flex;gap:8px;align-items:center;flex-wrap:wrap}.kpi{display:grid;grid-template-columns:repeat(4,1fr);gap:8px}.kpi div{background:#fafafa;border:1px solid #e5e7eb;border-radius:12px;padding:10px}.kpi b{display:block;font-size:20px}.empty{color:#667085;padding:14px;text-align:center}.section-title{margin:8px 0 14px}@media(max-width:650px){.grid{grid-template-columns:1fr}.quick{grid-template-columns:repeat(2,1fr)}.kpi{grid-template-columns:repeat(2,1fr)}}@media print{.nav,.top,.privacy,.no-print{display:none!important}.tab{display:none!important}#report{display:block!important}.app{padding:0}.card{box-shadow:none;border:0}}
+</style>
+</head>
+<body>
+<div class="app">
+<header class="top"><h1>Health Companion</h1><p>毎日の記録を、通院で伝えやすい形に。</p></header>
+<div class="privacy">🔒 入力した健康データは、この端末のブラウザー内だけに保存します。外部サーバーやAIには送信しません。</div>
+
+<section id="home" class="tab active">
+<div class="grid">
+<div class="card"><h3>最新の体重</h3><div><span id="latestWeight" class="metric">—</span> kg</div><div id="weightDate" class="small">まだ記録がありません</div></div>
+<div class="card"><h3>最新の血圧</h3><div><span id="latestBP" class="metric">— / —</span> mmHg</div><div id="bpDate" class="small">まだ記録がありません</div></div>
+<div class="card full"><h3>今日の記録</h3><div class="quick">
+<button data-type="weight">⚖️ 体重</button><button data-type="bp">🫀 血圧</button><button data-type="sleep">🌙 睡眠</button><button data-type="steps">🚶 歩数</button><button data-type="meal">🍽️ 食事</button><button data-type="note">📝 体調メモ</button>
+</div></div>
+<div class="card full"><h3>今月の記録状況</h3><div id="counts" class="kpi"></div></div>
+</div>
+</section>
+
+<section id="record" class="tab">
+<h2 class="section-title">記録する</h2>
+<div class="card">
+<div class="field"><label>記録の種類</label><select id="type"><option value="weight">体重・体脂肪</option><option value="bp">血圧・脈拍</option><option value="sleep">睡眠</option><option value="steps">歩数</option><option value="meal">食事</option><option value="lab">検査結果</option><option value="med">服薬・変更</option><option value="note">体調メモ</option></select></div>
+<div class="field"><label>日付</label><input type="date" id="date"></div>
+<div id="dynamic"></div>
+<div class="row"><button class="btn" id="save">保存する</button><span id="msg" class="small"></span></div>
+</div>
+<div class="card" style="margin-top:12px"><h3>最近の記録</h3><div id="recent" class="records"></div></div>
+</section>
+
+<section id="history" class="tab"><h2 class="section-title">履歴</h2><div class="card"><div id="historyList" class="records"></div></div></section>
+
+<section id="report" class="tab">
+<div class="row no-print" style="justify-content:space-between"><h2 class="section-title">通院レポート</h2><button class="btn" onclick="window.print()">印刷 / PDF</button></div>
+<div class="card"><h2>今月の健康レポート</h2><p id="period" class="small"></p><h3>サマリー</h3><div id="summary" class="kpi"></div><h3>主な変化・メモ</h3><div id="notes"></div><h3>記録一覧</h3><div id="reportList"></div><p class="small">※自己記録の整理を目的としたもので、診断・治療判断を行うものではありません。</p></div>
+</section>
+</div>
+
+<nav class="nav"><div class="navin"><button class="active" data-tab="home">⌂ ホーム</button><button data-tab="record">＋ 記録</button><button data-tab="history">≡ 履歴</button><button data-tab="report">▤ レポート</button></div></nav>
+
+<script>
+var KEY="health-companion-v1";
+var data=JSON.parse(localStorage.getItem(KEY)||"[]");
+function q(s){return document.querySelector(s)}
+function qa(s){return Array.from(document.querySelectorAll(s))}
+function today(){return new Date().toISOString().slice(0,10)}
+q("#date").value=today();
+var names={weight:"体重",bp:"血圧",sleep:"睡眠",steps:"歩数",meal:"食事",lab:"検査",med:"服薬",note:"体調"};
+
+function fieldHtml(t){
+ if(t==="weight")return '<div class="field"><label>体重 (kg)</label><input id="v1" type="number" step="0.1"></div><div class="field"><label>体脂肪率 (%) 任意</label><input id="v2" type="number" step="0.1"></div>';
+ if(t==="bp")return '<div class="field"><label>最高血圧</label><input id="v1" type="number"></div><div class="field"><label>最低血圧</label><input id="v2" type="number"></div><div class="field"><label>脈拍 任意</label><input id="v3" type="number"></div>';
+ if(t==="sleep")return '<div class="field"><label>睡眠時間 (時間)</label><input id="v1" type="number" step="0.1"></div><div class="field"><label>眠りの感じ</label><select id="v2"><option>よく眠れた</option><option>ふつう</option><option>あまり眠れなかった</option></select></div>';
+ if(t==="steps")return '<div class="field"><label>歩数</label><input id="v1" type="number"></div>';
+ if(t==="meal")return '<div class="field"><label>食事</label><select id="v1"><option>朝食</option><option>昼食</option><option>夕食</option><option>間食</option></select></div><div class="field"><label>内容</label><input id="v2"></div><div class="field"><label>メモ 任意</label><textarea id="v3"></textarea></div>';
+ if(t==="lab")return '<div class="field"><label>検査項目と結果</label><textarea id="v1" placeholder="例：HbA1c 5.6 / LDL 120"></textarea></div><div class="field"><label>医療機関・メモ 任意</label><input id="v2"></div>';
+ if(t==="med")return '<div class="field"><label>薬・サプリ名</label><input id="v1"></div><div class="field"><label>変更内容</label><select id="v2"><option>開始</option><option>増量</option><option>減量</option><option>中止</option><option>継続</option></select></div><div class="field"><label>メモ 任意</label><textarea id="v3"></textarea></div>';
+ return '<div class="field"><label>今日の体調・症状・気づき</label><textarea id="v1"></textarea></div><div class="field"><label>体調</label><select id="v2"><option>良い</option><option>ふつう</option><option>少し気になる</option><option>つらい</option></select></div>';
+}
+function renderFields(){q("#dynamic").innerHTML=fieldHtml(q("#type").value)}
+q("#type").onchange=renderFields;renderFields();
+
+function text(r){var v=r.vals;if(r.type==="weight")return v[0]+" kg"+(v[1]?" / 体脂肪 "+v[1]+"%":"");if(r.type==="bp")return v[0]+"/"+v[1]+" mmHg"+(v[2]?" / 脈拍 "+v[2]:"");if(r.type==="sleep")return v[0]+"時間 / "+v[1];if(r.type==="steps")return Number(v[0]||0).toLocaleString()+"歩";if(r.type==="meal")return v[0]+"："+v[1]+(v[2]?"（"+v[2]+"）":"");if(r.type==="lab")return v[0];if(r.type==="med")return v[0]+"："+v[1]+(v[2]?"（"+v[2]+"）":"");return v[1]+"："+v[0]}
+function esc(s){return String(s||"").replace(/[&<>"']/g,function(c){return {"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]})}
+function rec(r){return '<div class="record"><div><b>'+names[r.type]+'</b><div>'+esc(text(r))+'</div><div class="small">'+r.date+'</div></div><button class="btn secondary" onclick="delRec(\''+r.id+'\')">削除</button></div>'}
+window.delRec=function(id){data=data.filter(function(r){return String(r.id)!==String(id)});store();render()}
+
+q("#save").onclick=function(){var vals=[1,2,3].map(function(i){var e=q("#v"+i);return e?e.value:""});if(!vals.some(Boolean)){q("#msg").textContent="内容を入力してください";return}data.unshift({id:Date.now()+""+Math.random(),type:q("#type").value,date:q("#date").value||today(),vals:vals});store();q("#msg").textContent="保存しました ✓";setTimeout(function(){q("#msg").textContent=""},1500);render();renderFields()};
+function store(){localStorage.setItem(KEY,JSON.stringify(data))}
+function avg(a){return a.length?(a.reduce(function(s,x){return s+x},0)/a.length).toFixed(1):"—"}
+
+function render(){
+ var w=data.find(function(r){return r.type==="weight"}),bp=data.find(function(r){return r.type==="bp"});
+ q("#latestWeight").textContent=w?w.vals[0]:"—";q("#weightDate").textContent=w?w.date:"まだ記録がありません";
+ q("#latestBP").textContent=bp?bp.vals[0]+" / "+bp.vals[1]:"— / —";q("#bpDate").textContent=bp?bp.date:"まだ記録がありません";
+ var ym=today().slice(0,7),types=["weight","bp","sleep","note"];
+ q("#counts").innerHTML=types.map(function(t){return "<div><span class='small'>"+names[t]+"</span><b>"+data.filter(function(r){return r.type===t&&r.date.indexOf(ym)===0}).length+"</b><span class='small'>件</span></div>"}).join("");
+ q("#recent").innerHTML=data.slice(0,6).map(rec).join("")||'<div class="empty">まだ記録がありません。</div>';
+ q("#historyList").innerHTML=data.map(rec).join("")||'<div class="empty">まだ記録がありません。</div>';
+ var arr=data.filter(function(r){return r.date.indexOf(ym)===0}),ws=arr.filter(function(r){return r.type==="weight"&&r.vals[0]}),bps=arr.filter(function(r){return r.type==="bp"&&r.vals[0]}),sls=arr.filter(function(r){return r.type==="sleep"&&r.vals[0]}),sts=arr.filter(function(r){return r.type==="steps"&&r.vals[0]});
+ q("#period").textContent="対象期間："+ym+"-01 〜 "+today();
+ q("#summary").innerHTML="<div><span class='small'>平均体重</span><b>"+avg(ws.map(function(r){return +r.vals[0]}))+"</b><span class='small'>kg</span></div><div><span class='small'>平均最高血圧</span><b>"+avg(bps.map(function(r){return +r.vals[0]}))+"</b><span class='small'>mmHg</span></div><div><span class='small'>平均睡眠</span><b>"+avg(sls.map(function(r){return +r.vals[0]}))+"</b><span class='small'>時間</span></div><div><span class='small'>平均歩数</span><b>"+(sts.length?Math.round(sts.reduce(function(s,r){return s+(+r.vals[0])},0)/sts.length).toLocaleString():"—")+"</b><span class='small'>歩</span></div>";
+ var special=arr.filter(function(r){return ["note","med","lab"].indexOf(r.type)>=0});
+ q("#notes").innerHTML=special.length?special.map(function(r){return "<p><b>"+r.date+" "+names[r.type]+"</b> "+esc(text(r))+"</p>"}).join(""):'<p class="small">特記した記録はありません。</p>';
+ q("#reportList").innerHTML=arr.length?"<table style='width:100%;border-collapse:collapse'>"+arr.map(function(r){return "<tr><td style='padding:6px;border-bottom:1px solid #eee'>"+r.date+"</td><td style='padding:6px;border-bottom:1px solid #eee'>"+names[r.type]+"</td><td style='padding:6px;border-bottom:1px solid #eee'>"+esc(text(r))+"</td></tr>"}).join("")+"</table>":'<div class="empty">今月の記録がありません。</div>';
+}
+qa("[data-type]").forEach(function(b){b.onclick=function(){show("record");q("#type").value=b.dataset.type;renderFields()}});
+qa("[data-tab]").forEach(function(b){b.onclick=function(){show(b.dataset.tab)}});
+function show(id){qa(".tab").forEach(function(s){s.classList.toggle("active",s.id===id)});qa(".nav button").forEach(function(b){b.classList.toggle("active",b.dataset.tab===id)});window.scrollTo(0,0)}
+render();
+</script>
+</body>
+</html>
